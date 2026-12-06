@@ -1092,6 +1092,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
   let DATA = null;
   let REGION_COLORS = {};
   let LEX_MAP = {};
+  let LEX_BY_LOWER = {};
   let SHOP_MAP = {};
 
   const state = {
@@ -1141,7 +1142,11 @@ svg.leaflet-image-layer.leaflet-interactive path {
       DATA = await res.json();
 
       DATA.regions.forEach(r => { REGION_COLORS[r.id] = r.color; });
-      DATA.lexicon.forEach(l => { LEX_MAP[l.name] = l; });
+      DATA.lexicon.forEach(l => {
+        l._shopIdSet = new Set((l.shops || []).map(sh => sh.shop_id));
+        LEX_MAP[l.name] = l;
+        LEX_BY_LOWER[l.name.toLowerCase()] = l;
+      });
       DATA.shops.forEach(s => { SHOP_MAP[s.shop_id] = s; });
 
       renderKPIs();
@@ -1228,18 +1233,20 @@ svg.leaflet-image-layer.leaflet-interactive path {
     renderExplore();
   }
 
+  function switchTab(tabName) {
+    state.tab = tabName;
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.getElementById(`tab-${tabName}`).classList.add('active');
+    if (tabName === 'explore' && map) {
+      setTimeout(() => map.invalidateSize(), 60);
+    }
+    renderAll();
+  }
+
   function bindEvents() {
     document.querySelectorAll('.tab-btn').forEach(btn => {
-      btn.onclick = () => {
-        state.tab = btn.dataset.tab;
-        document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
-        document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-        document.getElementById(`tab-${state.tab}`).classList.add('active');
-        if (state.tab === 'explore' && map) {
-          setTimeout(() => map.invalidateSize(), 60);
-        }
-        renderAll();
-      };
+      btn.onclick = () => switchTab(btn.dataset.tab);
     });
 
     const searchInput = document.getElementById('globalSearchInput');
@@ -1287,6 +1294,10 @@ svg.leaflet-image-layer.leaflet-interactive path {
 
   function matchesShopQuery(shop, q) {
     if (!q) return true;
+    const exactLex = LEX_BY_LOWER[q];
+    if (exactLex) {
+      return exactLex._shopIdSet.has(shop.shop_id);
+    }
     if (shop.name.toLowerCase().includes(q)) return true;
     if (shop.district.toLowerCase().includes(q)) return true;
     if (shop.primary_region.toLowerCase().includes(q)) return true;
@@ -1391,11 +1402,11 @@ svg.leaflet-image-layer.leaflet-interactive path {
           <span>📍 ${esc(s.district)}</span>
           ${s.secondary_region ? `<span class="badge badge-secondary">+ ${esc(s.secondary_region)}</span>` : ''}
           ${s.visit_status === 'visited' ? `<span class="badge badge-visited">★ 実食済み</span>` : ''}
-          ${s.lat == null ? `<span class="badge badge-secondary">地図座標未登録</span>` : ''}
+          ${s.lat == null ? `<span class="badge badge-secondary" style="background:#FEF3C7;color:#92400E;">地図ピンなし（座標未登録）</span>` : ''}
         </div>
         ${sigTop.length > 0 ? `
           <div class="shop-sig-preview">
-            ${sigTop.map(d => `<span class="sig-tag">${esc(d.normalized_name)}${d.price_sar ? ` · ${esc(d.price_sar)} SAR` : ''}</span>`).join('')}
+            ${sigTop.map(d => `<span class="sig-tag">${esc(d.normalized_name)}${d.portion ? ` (${esc(d.portion)})` : ''}${d.price_sar ? ` · ${esc(d.price_sar)} SAR` : ''}</span>`).join('')}
           </div>
         ` : ''}
         <div class="shop-stats">
@@ -1506,6 +1517,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
       if (q) {
         const hit = l.name.toLowerCase().includes(q)
           || l.description.toLowerCase().includes(q)
+          || (l.description_en && l.description_en.toLowerCase().includes(q))
           || l.variants.some(v => v.toLowerCase().includes(q));
         if (!hit) return false;
       }
@@ -1536,6 +1548,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
                 : `<span class="badge badge-secondary">ジェッダ未確認</span>`}
             </div>
             <p class="lex-desc">${esc(l.description)}</p>
+            ${l.description_en ? `<p class="lex-desc" style="font-size:0.76rem;color:var(--text-muted);margin-top:4px;">${esc(l.description_en)}</p>` : ''}
           </div>
           <div style="font-size:0.75rem;color:var(--accent);font-weight:600;">詳細・提供店舗を見る →</div>
         </article>
@@ -1591,7 +1604,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
       ? `<div class="sig-list">${s.signature_dishes.map(d => `
           <button class="sig-pill-btn" data-lex="${esc(d.normalized_name)}">
             <span class="badge badge-signal-${esc(d.signal)}">${esc(d.signal)}</span>
-            <span><strong>${esc(d.name)}</strong>${d.price_sar ? ` (${esc(d.price_sar)} SAR)` : ''}</span>
+            <span><strong>${esc(d.name)}</strong>${d.portion ? ` (${esc(d.portion)})` : ''}${d.price_sar ? ` (${esc(d.price_sar)} SAR)` : ''}</span>
           </button>`).join('')}</div>`
       : `<div style="font-size:0.84rem;color:var(--text-muted);">地域シグナル料理の登録はありません（汎用メニュー中心）。</div>`;
 
@@ -1602,7 +1615,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
           ${s.address ? `<div><strong>住所:</strong> ${esc(s.address)}</div>` : ''}
           ${s.phone ? `<div><strong>電話:</strong> <a href="tel:${esc(s.phone)}">${esc(s.phone)}</a></div>` : ''}
           ${s.region_reason ? `<div style="margin-top:4px;"><strong>地域判定根拠:</strong> ${esc(s.region_reason)}</div>` : ''}
-          ${s.lat == null ? `<div style="margin-top:4px;color:#92400E;">※ 地図座標は未登録です。住所または下のリンクからご確認ください。</div>` : ''}
+          ${s.lat == null ? `<div style="margin-top:4px;color:#92400E;">※ 地図座標（place_id）が未登録のため、地図上にはプロットされません。住所またはGoogle Mapsリンクからご確認ください。</div>` : ''}
         </div>
         ${s.pin_url ? `<a class="maps-btn" href="${esc(s.pin_url)}" target="_blank" rel="noopener noreferrer">Google Maps で開く ↗</a>` : ''}
       </div>
@@ -1739,17 +1752,43 @@ svg.leaflet-image-layer.leaflet-interactive path {
 
     document.getElementById('lexModalBody').innerHTML = `
       <div class="drawer-section">
-        <p style="margin:0 0 10px;font-size:0.92rem;">${esc(l.description)}</p>
+        <p style="margin:0 0 8px;font-size:0.92rem;">${esc(l.description)}</p>
+        ${l.description_en ? `<p style="margin:0 0 10px;font-size:0.84rem;color:var(--text-muted);">${esc(l.description_en)}</p>` : ''}
         ${l.signal_note ? `<div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:8px;"><strong>補足:</strong> ${esc(l.signal_note)}</div>` : ''}
         <div style="font-size:0.8rem;color:var(--text-muted);">
           <strong>表記揺れ (variants):</strong> ${esc(l.variants.join(' / '))}
         </div>
+        ${l.shop_count > 0 ? `<div style="margin-top:10px;"><button type="button" id="lexFilterMapBtn" class="chip active" style="cursor:pointer;">🗺️ 地図タブでこの料理の提供店（${l.shop_count}軒）を絞り込む</button></div>` : ''}
       </div>
       <div class="drawer-section" style="margin-bottom:0;">
         <h3 class="drawer-section-title">ジェッダでの提供店舗（${l.shop_count}軒）</h3>
         ${shopsHTML}
       </div>
     `;
+
+    const filterBtn = document.getElementById('lexFilterMapBtn');
+    if (filterBtn) {
+      filterBtn.onclick = () => {
+        state.query = l.name.toLowerCase();
+        state.districtGroup = 'all';
+        state.regionFilter = 'all';
+        state.visitedOnly = false;
+        state.highSignalOnly = false;
+        state.selectedShopId = null;
+
+        const searchInput = document.getElementById('globalSearchInput');
+        searchInput.value = l.name;
+        document.getElementById('globalSearchClear').classList.add('visible');
+        document.querySelectorAll('#districtChips .chip').forEach(c => c.classList.toggle('active', c.dataset.district === 'all'));
+        document.querySelectorAll('#regionChips .chip').forEach(c => c.classList.toggle('active', c.dataset.region === 'all'));
+        document.getElementById('toggleVisitedOnly').classList.remove('toggle-active');
+        document.getElementById('toggleHighSignalOnly').classList.remove('toggle-active');
+
+        closeLexModal();
+        closeDrawer();
+        switchTab('explore');
+      };
+    }
 
     document.querySelectorAll('#lexModalBody .modal-shop-row').forEach(r => {
       r.onclick = () => {
