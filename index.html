@@ -975,6 +975,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
       }
       .drawer.open { transform: translateY(0); }
     }
+    .leaflet-tile-pane { filter: saturate(0.82) sepia(0.08) brightness(1.02); }
+
   </style>
 </head>
 <body>
@@ -1021,7 +1023,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
       <div class="map-card">
         <div id="map"></div>
         <div class="map-footer">
-          <span>地図タイル: CartoDB Positron ／ ピン色＝第1地域系統</span>
+          <span>地図タイル: OpenStreetMap ／ ピン色＝第1地域系統</span>
           <span id="mapStatusText">表示中: 0 店舗</span>
         </div>
       </div>
@@ -1163,9 +1165,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
 
   function initMap() {
     map = L.map('map', { zoomControl: true }).setView([21.565, 39.185], 12);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
-      subdomains: 'abcd',
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19
     }).addTo(map);
     markersLayer = L.layerGroup().addTo(map);
